@@ -192,12 +192,58 @@ async function cardImage(env, url) {
   return new Response(cardSvg(buildCard(def, s[code])), { headers: { ...CORS, "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=1800" } });
 }
 
+// A4 세로(794x1123) 한 장짜리 게시용 이미지. 게시판 <img>에 주소만 걸면 값이 바뀔 때마다 자동으로 새 그림이 나온다.
+function reportSvg(cs) {
+  const W = 794, H = 1123, NAVY = "#003766", FONT = "'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',Arial,sans-serif";
+  const core = cs.filter((c) => !c.empty && c.freq === "W"), asof = core.length ? core.map((c) => c.asof).sort().pop() : "";
+  let g = `<rect width="${W}" height="${H}" fill="#f3f6fa"/><rect width="${W}" height="112" fill="${NAVY}"/>`;
+  g += `<text x="32" y="56" font-size="30" font-weight="700" fill="#fff">운임지수 현황</text><text x="32" y="84" font-size="14" fill="#cfe2f3">Weekly Freight Index · by Business Supporting Team</text>`;
+  g += `<rect x="${W - 222}" y="26" width="190" height="26" rx="4" fill="none" stroke="#9fc4e4"/><text x="${W - 127}" y="44" font-size="12" font-weight="700" text-anchor="middle" fill="#fff" letter-spacing="1">TP INTERNAL USE ONLY</text>`;
+  g += `<text x="${W - 32}" y="88" font-size="13" text-anchor="end" fill="#cfe2f3">보고 기준일 ${xesc(asof)}</text>`;
+  const sec = (y, t) => `<rect x="28" y="${y}" width="5" height="18" fill="${NAVY}"/><text x="40" y="${y + 14}" font-size="14" font-weight="700" fill="${NAVY}">${t}</text>`;
+  const card = (c, y, h, big) => {
+    let o = `<rect x="28.5" y="${y}" width="737" height="${h}" rx="12" fill="#fff" stroke="#dfe5ec"/><rect x="28.5" y="${y}" width="8" height="${h}" rx="4" fill="${c.color}"/>`;
+    o += `<text x="56" y="${y + 36}" font-size="22" font-weight="700" fill="#1c2733">${xesc(c.code)}</text><text x="56" y="${y + 54}" font-size="11.5" fill="#66727f">${xesc(c.sub)}</text>`;
+    if (c.empty) return o + `<text x="56" y="${y + 110}" font-size="15" fill="#66727f">데이터 없음</text>`;
+    const d = dirOf(c.chg), col = DCOL[d], by = y + (big ? 104 : 98);
+    o += `<text x="56" y="${by}" font-size="${big ? 52 : 38}" font-weight="700" fill="${col}">${nf(c.value, c.dec)}</text>`;
+    o += `<text x="56" y="${by + (big ? 28 : 24)}" font-size="${big ? 17 : 15}" font-weight="700" fill="${col}">${pctTxt(c.chg)} <tspan font-size="12.5" font-weight="400" fill="#66727f">${xesc(c.deltas[0].l)} 대비</tspan></text>`;
+    o += `<text x="56" y="${by + (big ? 48 : 42)}" font-size="12" fill="#8a96a3">${xesc(c.asof)} 기준${c.flag === "확인필요" ? " ⚠ 확인 중" : ""}</text>`;
+    const sp = c.spark, x0 = 330, x1 = 738, y0 = y + 26, y1 = y + (big ? 118 : 100), mn = Math.min(...sp), mx = Math.max(...sp), rg = mx - mn || 1;
+    o += `<line x1="${x0}" x2="${x1}" y1="${y1 + 10}" y2="${y1 + 10}" stroke="#e6ebf1"/>`;
+    if (sp.length > 1) {
+      const pts = sp.map((v, i) => `${(x0 + (x1 - x0) * (i / (sp.length - 1))).toFixed(1)},${(y1 - ((v - mn) / rg) * (y1 - y0)).toFixed(1)}`), lp = pts[pts.length - 1].split(",");
+      o += `<polyline points="${pts.join(" ")}" fill="none" stroke="${c.color}" stroke-width="2.4" stroke-linejoin="round"/><circle cx="${lp[0]}" cy="${lp[1]}" r="4" fill="${c.color}"/>`;
+    }
+    const sx = c.freq === "W" ? "최근 52주" : "최근 24개월";
+    o += `<text x="${x0}" y="${y1 + 26}" font-size="10.5" fill="#8a96a3">${xesc(sx)}</text><text x="${x1}" y="${y1 + 26}" font-size="10.5" text-anchor="end" fill="#8a96a3">${xesc(c.asof)}</text>`;
+    const items = [...c.deltas.slice(1).map((x) => [xesc(x.l) + " 대비", pctTxt(x.p), DCOL[dirOf(x.p)]]), [sx + " 최고", nf(c.hi.v, c.dec), "#1c2733"], [sx + " 최저", nf(c.lo.v, c.dec), "#1c2733"]];
+    o += `<line x1="56" x2="738" y1="${y + h - 52}" y2="${y + h - 52}" stroke="#eef2f6"/>`;
+    items.forEach(([l, v, k], i) => { const x = 56 + i * 172; o += `<text x="${x}" y="${y + h - 34}" font-size="11" fill="#8a96a3">${l}</text><text x="${x}" y="${y + h - 14}" font-size="15" font-weight="700" fill="${k}">${v}</text>`; });
+    return o;
+  };
+  g += sec(130, "주요 운임지수 (주간)");
+  const m = cs.filter((c) => c.freq === "W"), r = cs.find((c) => c.freq === "M");
+  m.forEach((c, i) => { g += card(c, 158 + i * 226, 214, true); });
+  const ry = 158 + m.length * 226;
+  if (r) { g += sec(ry - 2, "참고 지표 (월간)"); g += card(r, ry + 26, 200, false); }
+  g += `<text x="32" y="${H - 40}" font-size="11" fill="#66727f">출처: TAC Index(BAI), 상하이항운교역소 SSE(SCFI·SEAFI), FRED(RIR, 참고 지표) · 증감은 직전 값 대비, 빨강 ▲ 상승 / 파랑 ▼ 하락</text>`;
+  g += `<text x="32" y="${H - 22}" font-size="11" fill="#66727f">by Business Supporting Team · TP INTERNAL USE ONLY</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${FONT}">${g}</svg>`;
+}
+
+async function reportImage(env, url) {
+  const s = await loadSeries(env, url.origin);
+  return new Response(reportSvg(CARDS.map((d) => buildCard(d, s[d.code]))), { headers: { ...CORS, "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=600" } });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/api/collect") return collect(env);
     if (url.pathname === "/api/history") return history(env);
     if (url.pathname === "/api/cards") return cards(env, url);
+    if (url.pathname === "/api/report.svg") return reportImage(env, url);
     if (url.pathname === "/api/card.svg") return cardImage(env, url);
     return env.ASSETS.fetch(request);
   },
