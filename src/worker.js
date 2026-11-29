@@ -188,15 +188,23 @@ function reportSvg(cs) {
     o += `<text x="${x0}" y="${y + 66}" font-size="10.5" fill="#66727f">1Y ago · ${xesc(c.start.date)} (${nf(c.start.v, c.dec)})</text><text x="${x1}" y="${y + 66}" font-size="10.5" text-anchor="end" fill="#66727f">${xesc(c.asof)} (${nf(c.value, c.dec)})</text>`;
     o += `<line x1="${x0}" x2="${x1}" y1="${y1 + 8}" y2="${y1 + 8}" stroke="#d9e0e8"/>`;
     const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], st = new Date(t0);
+    const ticks = [];
     for (let k = 0; k < 14; k++) {
       const dt = new Date(Date.UTC(st.getUTCFullYear(), st.getUTCMonth() + k, 1)), mm = dt.getUTCMonth();
       if (mm % 3 !== 0 || dt.getTime() < t0 + 14 * DAYMS || dt.getTime() > t1 - 14 * DAYMS) continue;
       const tx = x0 + (x1 - x0) * ((dt.getTime() - t0) / (t1 - t0));
+      ticks.push([tx, dt.getTime()]);
       o += `<line x1="${tx.toFixed(1)}" x2="${tx.toFixed(1)}" y1="${y0 - 6}" y2="${y1 + 12}" stroke="#eef2f6"/><text x="${tx.toFixed(1)}" y="${y1 + 24}" font-size="10.5" text-anchor="middle" fill="#8a96a3">${MON[mm]} '${String(dt.getUTCFullYear()).slice(2)}</text>`;
     }
     if (sp.length > 1) {
       const pts = sp.map((v, i) => `${X(c.dates[i]).toFixed(1)},${(y1 - ((v - mn) / rg) * (y1 - y0)).toFixed(1)}`), lp = pts[pts.length - 1].split(",");
       o += `<polyline points="${pts.join(" ")}" fill="none" stroke="${c.color}" stroke-width="2.4" stroke-linejoin="round"/><circle cx="${lp[0]}" cy="${lp[1]}" r="4" fill="${c.color}"/><circle cx="${x0}" cy="${pts[0].split(",")[1]}" r="3" fill="#fff" stroke="${c.color}" stroke-width="1.6"/>`;
+      for (const [tx, tm] of ticks) {
+        let bi = 0;
+        c.dates.forEach((d, i) => { if (Math.abs(tms(d) - tm) < Math.abs(tms(c.dates[bi]) - tm)) bi = i; });
+        const py = y1 - ((sp[bi] - mn) / rg) * (y1 - y0);
+        o += `<circle cx="${tx.toFixed(1)}" cy="${py.toFixed(1)}" r="3.2" fill="#fff" stroke="${c.color}" stroke-width="1.8"/><text x="${tx.toFixed(1)}" y="${(py - 7 < y + 78 ? py + 16 : py - 7).toFixed(1)}" font-size="10.5" font-weight="700" text-anchor="middle" fill="#1c2733" stroke="#fff" stroke-width="3" paint-order="stroke">${nf(sp[bi], c.dec)}</text>`;
+      }
     }
     const items = [...c.deltas.map((x) => ["vs " + xesc(x.l), pctTxt(x.p), DCOL[dirOf(x.p)]]), ["1Y high", nf(c.hi.v, c.dec), "#1c2733"], ["1Y low", nf(c.lo.v, c.dec), "#1c2733"]];
     o += `<line x1="56" x2="738" y1="${y + h - 50}" y2="${y + h - 50}" stroke="#eef2f6"/>`;
