@@ -88,9 +88,9 @@ async function history(env) {
 
 // ───────── 게시용 카드 (/api/cards, /api/card.svg) ─────────
 const CARDS = [
-  { code: "BAI", sub: "Baltic Air Freight Index (TAC Index)", meaning: "Air freight rate trend", color: "#003766", src: "TAC Index", url: "https://dashboard.tacindex.com/detail?route=BAI00&routeType=basket", freq: "W", dec: 0 },
   { code: "SCFI", sub: "Shanghai Containerized Freight Index (SSE)", meaning: "Global container freight trend, incl. finished-goods lanes", color: "#5BB3E5", src: "상하이항운교역소(SSE)", url: "https://en.sse.net.cn/indices/scfinew.jsp", freq: "W", dec: 2 },
   { code: "SEAFI", sub: "Southeast Asia Freight Index (SSE)", meaning: "Container freight on TP raw-material sourcing lanes", color: "#E07B00", src: "상하이항운교역소(SSE)", url: "https://en.sse.net.cn/indices/seafinew2.jsp", freq: "W", dec: 2 },
+  { code: "BAI", sub: "Baltic Air Freight Index (TAC Index)", meaning: "Air freight rate trend", color: "#003766", src: "TAC Index", url: "https://dashboard.tacindex.com/detail?route=BAI00&routeType=basket", freq: "W", dec: 0 },
   { code: "RIR", sub: "US Retail Inventory-to-Sales Ratio (FRED)", meaning: "Reference: US retail demand indicator", color: "#7A7A7A", src: "FRED", url: "https://fred.stlouisfed.org/data/RETAILIRSA", freq: "M", dec: 2 },
 ];
 const CORS = { "access-control-allow-origin": "*" };
@@ -149,7 +149,7 @@ function buildCard(def, arr) {
   const hi = win.reduce((a, b) => (b.v > a.v ? b : a)), lo = win.reduce((a, b) => (b.v < a.v ? b : a));
   const { color, code, sub, meaning, src, url, freq, dec } = def;
   return { code, sub, meaning, color, src, url, freq, dec, asof: last.date, value: last.v, chg: pts[0][1], deltas: pts.map(([l, p]) => ({ l, p })),
-    start: { v: first.v, date: first.date }, span: "Past 1 year", hi: { v: hi.v, date: hi.date }, lo: { v: lo.v, date: lo.date }, spark: win.map((p) => p.v), flag: last.flag };
+    start: { v: first.v, date: first.date }, span: "Past 1 year", hi: { v: hi.v, date: hi.date }, lo: { v: lo.v, date: lo.date }, spark: win.map((p) => p.v), dates: win.map((p) => p.date), flag: last.flag };
 }
 
 async function cards(env, url) {
@@ -183,13 +183,21 @@ function reportSvg(cs) {
     o += `<text x="56" y="${by + (big ? 26 : 22)}" font-size="${big ? 16 : 14}" font-weight="700" fill="${col}">${pctTxt(c.chg)} <tspan font-size="12" font-weight="400" fill="#66727f">vs ${xesc(c.deltas[0].l)}</tspan></text>`;
     if (big) o += `<text x="56" y="${by + 44}" font-size="11.5" fill="#8a96a3">${xesc(c.asof)}${c.flag === "확인필요" ? " (under review)" : ""}</text>`;
     else o += `<text x="56" y="${y + 70}" font-size="11" fill="#8a96a3">${xesc(c.asof)}${c.flag === "확인필요" ? " (under review)" : ""}</text>`;
-    const sp = c.spark, x0 = 330, x1 = 738, y0 = y + 66, y1 = y + (big ? 134 : 112), mn = Math.min(...sp), mx = Math.max(...sp), rg = mx - mn || 1;
-    o += `<line x1="${x0}" x2="${x1}" y1="${y1 + 10}" y2="${y1 + 10}" stroke="#e6ebf1"/>`;
+    const sp = c.spark, x0 = 330, x1 = 738, y0 = y + (big ? 78 : 76), y1 = y + (big ? 134 : 112), mn = Math.min(...sp), mx = Math.max(...sp), rg = mx - mn || 1;
+    const t0 = tms(c.dates[0]), t1 = tms(c.dates[c.dates.length - 1]) || t0 + 1, X = (d) => x0 + (x1 - x0) * ((tms(d) - t0) / (t1 - t0 || 1));
+    o += `<text x="${x0}" y="${y + 66}" font-size="10.5" fill="#66727f">1Y ago · ${xesc(c.start.date)} (${nf(c.start.v, c.dec)})</text><text x="${x1}" y="${y + 66}" font-size="10.5" text-anchor="end" fill="#66727f">${xesc(c.asof)} (${nf(c.value, c.dec)})</text>`;
+    o += `<line x1="${x0}" x2="${x1}" y1="${y1 + 8}" y2="${y1 + 8}" stroke="#d9e0e8"/>`;
+    const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], st = new Date(t0);
+    for (let k = 0; k < 14; k++) {
+      const dt = new Date(Date.UTC(st.getUTCFullYear(), st.getUTCMonth() + k, 1)), mm = dt.getUTCMonth();
+      if (mm % 3 !== 0 || dt.getTime() < t0 + 14 * DAYMS || dt.getTime() > t1 - 14 * DAYMS) continue;
+      const tx = x0 + (x1 - x0) * ((dt.getTime() - t0) / (t1 - t0));
+      o += `<line x1="${tx.toFixed(1)}" x2="${tx.toFixed(1)}" y1="${y0 - 6}" y2="${y1 + 12}" stroke="#eef2f6"/><text x="${tx.toFixed(1)}" y="${y1 + 24}" font-size="10.5" text-anchor="middle" fill="#8a96a3">${MON[mm]} '${String(dt.getUTCFullYear()).slice(2)}</text>`;
+    }
     if (sp.length > 1) {
-      const pts = sp.map((v, i) => `${(x0 + (x1 - x0) * (i / (sp.length - 1))).toFixed(1)},${(y1 - ((v - mn) / rg) * (y1 - y0)).toFixed(1)}`), lp = pts[pts.length - 1].split(",");
+      const pts = sp.map((v, i) => `${X(c.dates[i]).toFixed(1)},${(y1 - ((v - mn) / rg) * (y1 - y0)).toFixed(1)}`), lp = pts[pts.length - 1].split(",");
       o += `<polyline points="${pts.join(" ")}" fill="none" stroke="${c.color}" stroke-width="2.4" stroke-linejoin="round"/><circle cx="${lp[0]}" cy="${lp[1]}" r="4" fill="${c.color}"/><circle cx="${x0}" cy="${pts[0].split(",")[1]}" r="3" fill="#fff" stroke="${c.color}" stroke-width="1.6"/>`;
     }
-    o += `<text x="${x0}" y="${y1 + 26}" font-size="10.5" fill="#66727f">1Y ago · ${xesc(c.start.date)} (${nf(c.start.v, c.dec)})</text><text x="${x1}" y="${y1 + 26}" font-size="10.5" text-anchor="end" fill="#66727f">${xesc(c.asof)} (${nf(c.value, c.dec)})</text>`;
     const items = [...c.deltas.map((x) => ["vs " + xesc(x.l), pctTxt(x.p), DCOL[dirOf(x.p)]]), ["1Y high", nf(c.hi.v, c.dec), "#1c2733"], ["1Y low", nf(c.lo.v, c.dec), "#1c2733"]];
     o += `<line x1="56" x2="738" y1="${y + h - 50}" y2="${y + h - 50}" stroke="#eef2f6"/>`;
     items.forEach(([l, v, k], i) => { const x = 56 + i * 137; o += `<text x="${x}" y="${y + h - 32}" font-size="11" fill="#8a96a3">${l}</text><text x="${x}" y="${y + h - 12}" font-size="15" font-weight="700" fill="${k}">${v}</text>`; });
