@@ -64,6 +64,10 @@ table.grid td.na{color:#b7c0ca}
 .period span{color:var(--mute);font-size:12px;margin-left:4px}
 .cmpbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
 .cmpbar label{font-size:13px;font-weight:600;color:var(--navy)}
+.cmpbar input.dt{width:106px;margin-left:4px;font:inherit;padding:3px 6px;border:1px solid var(--line);border-radius:6px}
+.cmpbar .cal{border:0;background:none;cursor:pointer;font-size:15px;padding:0 2px}
+.cmpbar .pk{position:absolute;opacity:0;width:0;height:0;pointer-events:none}
+.cmpbar label{position:relative}
 .cmpbar input[type=date]{margin-left:4px;font:inherit;padding:3px 6px;border:1px solid var(--line);border-radius:6px}
 .cmpcard{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fff}
 .cmphead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
@@ -499,10 +503,19 @@ function cmpTsv(def){
   tm.forEach((x,i)=>rows.push([CMP_L[i],x.date,x.v.toFixed(def.dec),...tm.slice(0,-1).map((_,j)=>calc[i][j]&&calc[i][j].p!=null?sgn(calc[i][j].p)+"%":""),...tm.slice(0,-1).map((_,j)=>calc[i][j]?sgn(calc[i][j].d,def.dec):"")]));
   return def.code+"\n"+rows.map(r=>r.join("\t")).join("\n");
 }
+function parseCmpDate(v){
+  const n=String(v).replace(/\D/g,""); let y,m,d;
+  if(n.length===8){ y=+n.slice(0,4); m=+n.slice(4,6); d=+n.slice(6,8); }
+  else if(n.length===6){ y=+n.slice(0,4); m=+n.slice(4,6); d=1; }
+  else if(n.length===4){ y=+n; m=1; d=1; } else return null;
+  if(y<2000||y>2100||m<1||m>12||d<1) return null;
+  const dt=new Date(Date.UTC(y,m-1,d)); if(dt.getUTCMonth()!==m-1) return null;
+  return iso(dt.getTime());
+}
 function drawCmp(keepBar){
   if(!state.cmp){ const all=CMP_IDX.flatMap(d=>seriesOf(d.code)); if(!all.length) return; const end=Math.max(...all.map(p=>p.t)); state.cmp=[end-365*DAY,end-182*DAY,end].map(iso); }
   const n=state.cmp.length;
-  if(!keepBar){ state.cmp.sort(); $("cmpBar").innerHTML=state.cmp.map((d,i)=>`<label>${CMP_L[i]} <input type="date" value="${d}" data-i="${i}"></label>`).join("")+(n<4?'<button class="btn" id="cmpAdd">+ 시점 추가</button>':'')+(n>2?'<button class="btn" id="cmpDel">− 시점 삭제</button>':''); }
+  if(!keepBar){ state.cmp.sort(); $("cmpBar").innerHTML=state.cmp.map((d,i)=>`<label>${CMP_L[i]} <input type="text" inputmode="numeric" class="dt" value="${d}" data-i="${i}" placeholder="20260201" maxlength="10"><button class="cal" data-i="${i}" title="달력에서 고르기">📅</button><input type="date" class="pk" data-i="${i}" value="${d}" tabindex="-1"></label>`).join("")+(n<4?'<button class="btn" id="cmpAdd">+ 시점 추가</button>':'')+(n>2?'<button class="btn" id="cmpDel">− 시점 삭제</button>':''); }
   $("cmpBody").innerHTML=CMP_IDX.map(d=>{ const r=cmpSvg(d); return r?`<div class="cmpcard"><div class="cmphead"><div class="acts"><button class="cpy" data-act="img" data-code="${d.code}">그림 복사</button><button class="cpy" data-act="tsv" data-code="${d.code}">표 복사</button></div></div><div class="cmpimg">${r.svg}</div></div>`:""; }).join("");
 }
 async function cmpCopy(btn){
@@ -598,10 +611,13 @@ function init(){
     const a=t($("from").value), b=t($("to").value); if(a>b) return; state.from=a; state.to=b; state.shown=60; render(); };
   $("from").onchange=$("to").onchange=dateChange;
   document.addEventListener("click",e=>{ const b=e.target.closest(".cpy"); if(b) copyChart(b); });
-  // 키보드로 입력하는 도중에는 입력칸을 다시 그리지 않는다(커서가 빠지므로). 그래프만 갱신하고, 칸을 벗어날 때 정렬한다.
-  $("cmpBar").addEventListener("change",e=>{ const i=e.target.dataset.i, v=e.target.value; if(i==null||!v) return; const y=+v.slice(0,4); if(y<2000||y>2100) return; state.cmp[+i]=v; drawCmp(true); });
-  $("cmpBar").addEventListener("focusout",e=>{ if(e.target.dataset.i==null) return; setTimeout(()=>{ if(!$("cmpBar").contains(document.activeElement)){ state.cmp=state.cmp.filter(x=>x&&+x.slice(0,4)>=2000); while(state.cmp.length<2) state.cmp.push(state.cmp[0]||iso(Date.now())); drawCmp(); } },0); });
+  // 날짜 칸은 글자 입력식: 입력하는 동안에는 아무것도 다시 그리지 않고, Enter나 칸을 벗어날 때 한 번만 반영한다.
+  // 20260201, 2026-02-01, 2026.02.01은 그대로, 202602처럼 월까지만 치면 1일로 채운다.
+  $("cmpBar").addEventListener("change",e=>{ const i=e.target.dataset.i; if(i==null) return;
+    const d=e.target.type==="date"?e.target.value:parseCmpDate(e.target.value);
+    if(d) state.cmp[+i]=d; drawCmp(); });
   $("cmpBar").addEventListener("click",e=>{
+    if(e.target.classList.contains("cal")){ e.preventDefault(); const pk=e.target.parentElement.querySelector(".pk"); try{ pk.showPicker(); }catch(_){ pk.focus(); } }
     if(e.target.id==="cmpAdd"){ const a=state.cmp; a.push(iso((t(a[0])+t(a[a.length-1]))/2)); drawCmp(); }
     if(e.target.id==="cmpDel"){ state.cmp.splice(state.cmp.length-2,1); drawCmp(); } });
   $("cmpBody").addEventListener("click",e=>{ const b=e.target.closest("button[data-act]"); if(b) cmpCopy(b); });
