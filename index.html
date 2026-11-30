@@ -499,10 +499,10 @@ function cmpTsv(def){
   tm.forEach((x,i)=>rows.push([CMP_L[i],x.date,x.v.toFixed(def.dec),...tm.slice(0,-1).map((_,j)=>calc[i][j]&&calc[i][j].p!=null?sgn(calc[i][j].p)+"%":""),...tm.slice(0,-1).map((_,j)=>calc[i][j]?sgn(calc[i][j].d,def.dec):"")]));
   return def.code+"\n"+rows.map(r=>r.join("\t")).join("\n");
 }
-function drawCmp(){
+function drawCmp(keepBar){
   if(!state.cmp){ const all=CMP_IDX.flatMap(d=>seriesOf(d.code)); if(!all.length) return; const end=Math.max(...all.map(p=>p.t)); state.cmp=[end-365*DAY,end-182*DAY,end].map(iso); }
-  state.cmp.sort(); const n=state.cmp.length;
-  $("cmpBar").innerHTML=state.cmp.map((d,i)=>`<label>${CMP_L[i]} <input type="date" value="${d}" data-i="${i}"></label>`).join("")+(n<4?'<button class="btn" id="cmpAdd">+ 시점 추가</button>':'')+(n>2?'<button class="btn" id="cmpDel">− 시점 삭제</button>':'');
+  const n=state.cmp.length;
+  if(!keepBar){ state.cmp.sort(); $("cmpBar").innerHTML=state.cmp.map((d,i)=>`<label>${CMP_L[i]} <input type="date" value="${d}" data-i="${i}"></label>`).join("")+(n<4?'<button class="btn" id="cmpAdd">+ 시점 추가</button>':'')+(n>2?'<button class="btn" id="cmpDel">− 시점 삭제</button>':''); }
   $("cmpBody").innerHTML=CMP_IDX.map(d=>{ const r=cmpSvg(d); return r?`<div class="cmpcard"><div class="cmphead"><div class="acts"><button class="cpy" data-act="img" data-code="${d.code}">그림 복사</button><button class="cpy" data-act="tsv" data-code="${d.code}">표 복사</button></div></div><div class="cmpimg">${r.svg}</div></div>`:""; }).join("");
 }
 async function cmpCopy(btn){
@@ -598,7 +598,9 @@ function init(){
     const a=t($("from").value), b=t($("to").value); if(a>b) return; state.from=a; state.to=b; state.shown=60; render(); };
   $("from").onchange=$("to").onchange=dateChange;
   document.addEventListener("click",e=>{ const b=e.target.closest(".cpy"); if(b) copyChart(b); });
-  $("cmpBar").addEventListener("change",e=>{ const i=e.target.dataset.i; if(i!=null&&e.target.value){ state.cmp[+i]=e.target.value; drawCmp(); } });
+  // 키보드로 입력하는 도중에는 입력칸을 다시 그리지 않는다(커서가 빠지므로). 그래프만 갱신하고, 칸을 벗어날 때 정렬한다.
+  $("cmpBar").addEventListener("change",e=>{ const i=e.target.dataset.i, v=e.target.value; if(i==null||!v) return; const y=+v.slice(0,4); if(y<2000||y>2100) return; state.cmp[+i]=v; drawCmp(true); });
+  $("cmpBar").addEventListener("focusout",e=>{ if(e.target.dataset.i==null) return; setTimeout(()=>{ if(!$("cmpBar").contains(document.activeElement)){ state.cmp=state.cmp.filter(x=>x&&+x.slice(0,4)>=2000); while(state.cmp.length<2) state.cmp.push(state.cmp[0]||iso(Date.now())); drawCmp(); } },0); });
   $("cmpBar").addEventListener("click",e=>{
     if(e.target.id==="cmpAdd"){ const a=state.cmp; a.push(iso((t(a[0])+t(a[a.length-1]))/2)); drawCmp(); }
     if(e.target.id==="cmpDel"){ state.cmp.splice(state.cmp.length-2,1); drawCmp(); } });
