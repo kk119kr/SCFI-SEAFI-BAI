@@ -62,6 +62,14 @@ table.grid td small{display:block;font-size:11.5px;margin-top:1px}
 table.grid td.na{color:#b7c0ca}
 .period{margin:2px 0 8px;padding:9px 12px;background:#eef5fb;border:1px solid #cfe2f3;border-radius:8px;font-size:13.5px;color:var(--navy)}
 .period span{color:var(--mute);font-size:12px;margin-left:4px}
+.cmpbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.cmpbar label{font-size:13px;font-weight:600;color:var(--navy)}
+.cmpbar input[type=date]{margin-left:4px;font:inherit;padding:3px 6px;border:1px solid var(--line);border-radius:6px}
+.cmpcard{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fff}
+.cmphead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.cmphead b{font-size:16px}.cmphead span{font-size:12.5px;color:var(--mute)}
+.cmphead .acts{margin-left:auto;display:flex;gap:6px}
+.cmpimg svg{width:100%;height:auto;max-width:760px;display:block}
 .cpy{margin-left:auto;font-size:11.5px;color:var(--mute);background:#fff;border:1px solid var(--line);border-radius:999px;padding:1px 10px;cursor:pointer}
 .cpy:hover{border-color:var(--navy);color:var(--navy)}
 .panel h2.ch{display:flex;align-items:center;gap:8px}
@@ -90,7 +98,7 @@ footer{font-size:12px;color:var(--mute)}
 .src a{color:var(--navy)}
 #err{display:none;margin:20px 24px;padding:14px;background:#fff3f2;border:1px solid #f0c4c0;border-radius:8px}
 @media (max-width:1100px){.cards,.charts,.row2{grid-template-columns:1fr}}
-@media print{@page{size:A4 landscape;margin:10mm}body{background:#fff;font-size:11px}.bar,.btn,#more,.go,.toplinks,.cpy{display:none!important}.tablewrap{max-height:none}.panel,.card{break-inside:avoid}header{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media print{@page{size:A4 landscape;margin:10mm}body{background:#fff;font-size:11px}.bar,.btn,#more,.go,.toplinks,.cpy,#cmpPanel{display:none!important}.tablewrap{max-height:none}.panel,.card{break-inside:avoid}header{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 </head>
 <body>
@@ -118,6 +126,11 @@ footer{font-size:12px;color:var(--mute)}
   <section class="row2">
     <div class="panel"><h2 class="ch">상대 비교 <span class="sub" id="cmpSub"></span><button class="cpy" data-for="cmp" data-name="상대비교">이미지 복사</button></h2><div class="legend" id="cmpLegend"></div><div id="cmp"></div></div>
     <div class="panel"><h2 id="rirTitle">참고 지수</h2><div id="rir"></div><div class="note" id="rirNote"></div></div>
+  </section>
+  <section class="panel" style="margin-top:14px" id="cmpPanel">
+    <div style="display:flex;align-items:baseline;gap:12px;margin-bottom:10px;flex-wrap:wrap"><h2 style="margin:0;font-size:15px">시점 비교 (입찰·보고서용)</h2><span class="sub">시점을 2~4개 고르면 지수별로 그래프와 비교표가 만들어집니다. 지수별 '그림 복사' / '표 복사'로 엑셀에 붙이세요.</span></div>
+    <div class="cmpbar" id="cmpBar"></div>
+    <div id="cmpBody"></div>
   </section>
   <section class="panel" style="margin-top:14px">
     <div style="display:flex;align-items:baseline;gap:12px;margin-bottom:10px"><h2 style="margin:0;font-size:15px">기간별 지수 한눈에 보기</h2><span class="sub" id="tblSub"></span></div>
@@ -329,7 +342,7 @@ function render(){
   }
   rows.sort((a,b)=>b.t-a.t||a.code.localeCompare(b.code)); state.tableRows=rows;
     $("tblSub").textContent=`${iso(state.from)} ~ ${iso(state.to)}`;
-  drawTable(); drawRaw();
+  drawTable(); drawRaw(); drawCmp();
   // 수집 현황
   const bad=state.rows.filter(r=>r.flag==="확인필요"&&r.index_code!=="RIR").length, badRir=state.rows.filter(r=>r.flag==="확인필요"&&r.index_code==="RIR").length, last=state.log.slice(-6).reverse();
   $("status").innerHTML=(last.length?last.map(l=>`${l.run_at} · ${l.index_code} · <span class="${l.status==="실패"?"bad":l.status==="경고"?"warn":"ok"}">${l.status}</span>${l.rows_added>0?` (+${l.rows_added})`:""} ${l.message||""}`).join("<br>"):"아직 자동 수집 기록이 없습니다.")
@@ -441,6 +454,69 @@ function buildXlsx(){
     ...sheets.map((sh,k)=>({name:`xl/worksheets/sheet${k+1}.xml`,text:sheetXml(sh.rows,sh.widths)}))
   ]);
 }
+// ───────── 시점 비교 (입찰·보고서용) ─────────
+const CMP_IDX=[{code:"SCFI",mean:"글로벌 컨테이너 운임 동향 (완제품 구간 포함)",color:"#5BB3E5",dec:2},{code:"SEAFI",mean:"TP 원부자재 조달구간 컨테이너 운임",color:"#E07B00",dec:2},{code:"BAI",mean:"항공 운임 동향",color:"#003766",dec:0}];
+const CMP_L="ABCD", CMP_FONT="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',Arial,sans-serif";
+const sgn=(p,d=1)=>(p>0.005?"+":"")+p.toFixed(d);
+const nfc=(v,d)=>Number(v).toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+function cmpTimes(def){
+  const pts=seriesOf(def.code); if(!pts.length) return null;
+  return state.cmp.map(d=>{ let p=null; for(const q of pts){ if(q.t<=t(d)) p=q; else break; } p=p||pts[0]; return {req:d,date:p.date,v:p.v,t:p.t}; });
+}
+function cmpCalc(tm){ // rows[i][j]: i번째 시점이 j번째(더 이른) 시점 대비
+  return tm.map((x,i)=>tm.map((y,j)=>j<i?{p:pct(x.v,y.v),d:x.v-y.v}:null));
+}
+function cmpSvg(def){
+  const tm=cmpTimes(def); if(!tm) return null;
+  const n=tm.length, W=760, cL=66, cR=W-30, cT=74, cB=274, calc=cmpCalc(tm), pts=seriesOf(def.code);
+  const t0=tm[0].t, t1=tm[n-1].t, ser=pts.filter(p=>p.t>=t0&&p.t<=t1), vs=ser.map(p=>p.v);
+  const mn0=Math.min(...vs), mx0=Math.max(...vs), pad=(mx0-mn0||1)*0.12, mn=mn0-pad, mx=mx0+pad;
+  const X=ms=>cL+(cR-cL)*((ms-t0)/((t1-t0)||1)), Y=v=>cB-(cB-cT)*((v-mn)/(mx-mn));
+  let g=`<rect width="${W}" height="HH" fill="#fff"/><text x="20" y="30" font-size="20" font-weight="700" fill="${def.color}">${def.code}</text><text x="${20+def.code.length*15+14}" y="30" font-size="13" font-weight="700" fill="#003766">${def.mean}</text>`;
+  for(let k=0;k<=4;k++){ const v=mn+(mx-mn)*k/4, y=Y(v); g+=`<line x1="${cL}" x2="${cR}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#eef2f6"/><text x="${cL-8}" y="${(y+4).toFixed(1)}" font-size="11" text-anchor="end" fill="#8a96a3">${nfc(v,def.dec)}</text>`; }
+  g+=`<line x1="${cL}" x2="${cR}" y1="${cB}" y2="${cB}" stroke="#c9d2dc"/>`;
+  tm.forEach((x,i)=>{ const px=X(x.t); g+=`<line x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="${cT-4}" y2="${cB}" stroke="#9aa7b4" stroke-dasharray="4 3"/>`; });
+  if(ser.length>1) g+=`<polyline points="${ser.map(p=>X(p.t).toFixed(1)+","+Y(p.v).toFixed(1)).join(" ")}" fill="none" stroke="${def.color}" stroke-width="2.4" stroke-linejoin="round"/>`;
+  tm.forEach((x,i)=>{ const px=X(x.t), py=Y(x.v), an=px<cL+46?"start":px>cR-46?"end":"middle", ax=an==="start"?px-4:an==="end"?px+4:px, below=py-12<cT+4;
+    g+=`<text x="${ax.toFixed(1)}" y="${cT-12}" font-size="11.5" font-weight="700" text-anchor="${an}" fill="#1c2733">${CMP_L[i]} · ${x.date}</text>`;
+    g+=`<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4.5" fill="#fff" stroke="${def.color}" stroke-width="2.4"/><text x="${ax.toFixed(1)}" y="${(below?py+20:py-10).toFixed(1)}" font-size="13" font-weight="700" text-anchor="${an}" fill="#1c2733" stroke="#fff" stroke-width="3" paint-order="stroke">${nfc(x.v,def.dec)}</text>`; });
+  const tT=cB+34, rh=28, cols=[20,70,180]; for(let j=0;j<n-1;j++) cols.push(290+j*155);
+  g+=`<rect x="14" y="${tT}" width="${W-28}" height="${rh}" fill="#eef5fb"/>`;
+  ["시점","날짜","값",...tm.slice(0,-1).map((_,j)=>CMP_L[j]+" 대비")].forEach((h,k)=>{ g+=`<text x="${cols[k]}" y="${tT+19}" font-size="12" font-weight="700" fill="#003766">${h}</text>`; });
+  let note=false;
+  tm.forEach((x,i)=>{ const y=tT+rh*(i+1); if(x.req!==x.date) note=true;
+    g+=`<line x1="14" x2="${W-14}" y1="${y+rh}" y2="${y+rh}" stroke="#eef2f6"/><text x="${cols[0]}" y="${y+19}" font-size="13" font-weight="700" fill="#1c2733">${CMP_L[i]}</text><text x="${cols[1]}" y="${y+19}" font-size="13" fill="#1c2733">${x.date}${x.req!==x.date?"*":""}</text><text x="${cols[2]}" y="${y+19}" font-size="13" font-weight="700" fill="#1c2733">${nfc(x.v,def.dec)}</text>`;
+    for(let j=0;j<n-1;j++){ const c=calc[i][j]; if(!c){ g+=`<text x="${cols[3+j]}" y="${y+19}" font-size="13" fill="#b7c0ca">–</text>`; continue; }
+      const col=c.p==null?"#66727f":c.p>0.005?"#b3261e":c.p<-0.005?"#1b5e9b":"#66727f", ar=c.p>0.005?"▲":c.p<-0.005?"▼":"–";
+      g+=`<text x="${cols[3+j]}" y="${y+19}" font-size="13" font-weight="700" fill="${col}">${ar} ${c.p==null?"-":sgn(c.p)+"%"} <tspan font-size="11" font-weight="400" fill="#8a96a3">(${sgn(c.d,def.dec)})</tspan></text>`; } });
+  let H=tT+rh*(n+1)+16; if(note){ g+=`<text x="20" y="${H+6}" font-size="10.5" fill="#8a96a3">* 선택일에 발표값이 없어 직전 발표일의 값을 사용했습니다.</text>`; H+=18; }
+  g=g.replace('height="HH"',`height="${H}"`);
+  return {svg:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${CMP_FONT}">${g}</svg>`,w:W,h:H,tm,calc};
+}
+function cmpTsv(def){
+  const r=cmpSvg(def); if(!r) return ""; const {tm,calc}=r, n=tm.length;
+  const rows=[["시점","날짜","값",...tm.slice(0,-1).map((_,j)=>CMP_L[j]+" 대비(%)"),...tm.slice(0,-1).map((_,j)=>CMP_L[j]+" 대비 증감")]];
+  tm.forEach((x,i)=>rows.push([CMP_L[i],x.date,x.v.toFixed(def.dec),...tm.slice(0,-1).map((_,j)=>calc[i][j]&&calc[i][j].p!=null?sgn(calc[i][j].p)+"%":""),...tm.slice(0,-1).map((_,j)=>calc[i][j]?sgn(calc[i][j].d,def.dec):"")]));
+  return def.code+"\n"+rows.map(r=>r.join("\t")).join("\n");
+}
+function drawCmp(){
+  if(!state.cmp){ const all=CMP_IDX.flatMap(d=>seriesOf(d.code)); if(!all.length) return; const end=Math.max(...all.map(p=>p.t)); state.cmp=[end-365*DAY,end-182*DAY,end].map(iso); }
+  state.cmp.sort(); const n=state.cmp.length;
+  $("cmpBar").innerHTML=state.cmp.map((d,i)=>`<label>${CMP_L[i]} <input type="date" value="${d}" data-i="${i}"></label>`).join("")+(n<4?'<button class="btn" id="cmpAdd">+ 시점 추가</button>':'')+(n>2?'<button class="btn" id="cmpDel">− 시점 삭제</button>':'');
+  $("cmpBody").innerHTML=CMP_IDX.map(d=>{ const r=cmpSvg(d); return r?`<div class="cmpcard"><div class="cmphead"><div class="acts"><button class="cpy" data-act="img" data-code="${d.code}">그림 복사</button><button class="cpy" data-act="tsv" data-code="${d.code}">표 복사</button></div></div><div class="cmpimg">${r.svg}</div></div>`:""; }).join("");
+}
+async function cmpCopy(btn){
+  const def=CMP_IDX.find(d=>d.code===btn.dataset.code), old=btn.textContent, say=m=>{ btn.textContent=m; setTimeout(()=>btn.textContent=old,2200); };
+  try{
+    if(btn.dataset.act==="tsv"){ await copyText(cmpTsv(def)); say("복사됨 · 엑셀에 붙여넣기"); return; }
+    const r=cmpSvg(def), url=URL.createObjectURL(new Blob([r.svg],{type:"image/svg+xml;charset=utf-8"})), img=new Image();
+    await new Promise((ok,no)=>{ img.onload=ok; img.onerror=no; img.src=url; });
+    const cv=document.createElement("canvas"); cv.width=r.w*2; cv.height=r.h*2; const g=cv.getContext("2d"); g.fillStyle="#fff"; g.fillRect(0,0,cv.width,cv.height); g.scale(2,2); g.drawImage(img,0,0,r.w,r.h); URL.revokeObjectURL(url);
+    const blob=await new Promise(res=>cv.toBlob(res,"image/png"));
+    try{ await navigator.clipboard.write([new ClipboardItem({"image/png":blob})]); say("복사됨 · 엑셀에 붙여넣기"); }
+    catch(_){ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`${def.code}_시점비교.png`; a.click(); say("PNG로 저장됨"); }
+  }catch(e){ say("복사 실패"); }
+}
 function copyText(txt){
   if(navigator.clipboard&&window.isSecureContext) return navigator.clipboard.writeText(txt);
   const ta=document.createElement("textarea"); ta.value=txt; ta.style.position="fixed"; ta.style.opacity="0"; document.body.appendChild(ta); ta.select();
@@ -522,6 +598,11 @@ function init(){
     const a=t($("from").value), b=t($("to").value); if(a>b) return; state.from=a; state.to=b; state.shown=60; render(); };
   $("from").onchange=$("to").onchange=dateChange;
   document.addEventListener("click",e=>{ const b=e.target.closest(".cpy"); if(b) copyChart(b); });
+  $("cmpBar").addEventListener("change",e=>{ const i=e.target.dataset.i; if(i!=null&&e.target.value){ state.cmp[+i]=e.target.value; drawCmp(); } });
+  $("cmpBar").addEventListener("click",e=>{
+    if(e.target.id==="cmpAdd"){ const a=state.cmp; a.push(iso((t(a[0])+t(a[a.length-1]))/2)); drawCmp(); }
+    if(e.target.id==="cmpDel"){ state.cmp.splice(state.cmp.length-2,1); drawCmp(); } });
+  $("cmpBody").addEventListener("click",e=>{ const b=e.target.closest("button[data-act]"); if(b) cmpCopy(b); });
   $("more").onclick=()=>{ state.shown+=100; drawTable(); };
   $("rawCopy").onclick=()=>copyText(rawTSV()).then(()=>{ $("rawMsg").textContent="복사했습니다. 엑셀에서 A1 칸을 선택하고 붙여넣기(Ctrl+V) 하세요."; },()=>{ $("rawMsg").textContent="복사하지 못했습니다. 엑셀 파일 내려받기를 이용해 주세요."; });
   $("rawXlsx").onclick=()=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(buildXlsx()); a.download=`운임지수_원자료_${iso(state.from)}_${iso(state.to)}.xlsx`; a.click(); $("rawMsg").textContent="엑셀 파일을 내려받았습니다."; };
