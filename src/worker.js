@@ -156,7 +156,7 @@ async function cards(env, url) {
   if (url.searchParams.get("fresh") === "1") { try { await persist(env, await fetchAll(), "page"); } catch (e) {} }
   const s = await loadSeries(env, url.origin);
   const body = { generated: new Date().toISOString(), cards: CARDS.map((d) => buildCard(d, s[d.code])) };
-  return new Response(JSON.stringify(body), { headers: { ...CORS, "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" } });
+  return new Response(JSON.stringify(body), { headers: { ...CORS, "content-type": "application/json; charset=utf-8", "cache-control": "no-cache, max-age=0" } });
 }
 
 const xesc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -224,7 +224,7 @@ function reportSvg(cs) {
 
 async function reportImage(env, url) {
   const s = await loadSeries(env, url.origin);
-  return new Response(reportSvg(CARDS.map((d) => buildCard(d, s[d.code]))), { headers: { ...CORS, "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=600" } });
+  return new Response(reportSvg(CARDS.map((d) => buildCard(d, s[d.code]))), { headers: { ...CORS, "content-type": "image/svg+xml; charset=utf-8", "cache-control": "no-cache, max-age=0" } });
 }
 
 export default {
